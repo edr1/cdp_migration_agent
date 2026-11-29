@@ -67,9 +67,26 @@ RUN set -eux; \
 WORKDIR /usr/share/hue
 # psycopg2: BD de Hue en PostgreSQL. trino: dialecto SQLAlchemy trino:// (sin el extra
 # [sqlalchemy] para no cambiar la version de SQLAlchemy de Hue).
+#
+# backports.zoneinfo (dependencia de tzlocal <- trino en Python 3.8) se compila con un
+# setuptools moderno en build isolation y queda como backports_zoneinfo-*.dist-info. El
+# pkg_resources de Hue (setuptools 59) no normaliza '.' vs '_' y, al cargar el entry point
+# trino:// de SQLAlchemy, falla con DistributionNotFound 'backports.zoneinfo'. Se reinstala
+# con el setuptools/wheel del venv (sin isolation) para que el dist-info lleve el nombre con punto.
 RUN set -eux; \
     ./build/env/bin/python -m pip install --no-cache-dir psycopg2-binary trino; \
-    ./build/env/bin/python -c "import axes, psycopg2, trino.sqlalchemy; print('conectores OK')"
+    ./build/env/bin/python -m pip install --no-cache-dir --no-build-isolation --no-deps \
+      --force-reinstall "backports.zoneinfo==0.2.1"; \
+    ./build/env/bin/python -c "import axes, psycopg2, trino.sqlalchemy; print('conectores OK')"; \
+    ./build/env/bin/python -c "from sqlalchemy.engine.url import make_url; make_url('trino://u@h:8080/c')._get_entrypoint(); print('dialecto trino OK')"
+
+# Hue 4.11 asume en check_status() un cursor estilo PyHive (cursor.poll()) para URLs
+# presto:// y trino://. El cursor de trino-python-client no tiene poll() (execute() ya espera
+# el primer lote) -> "'Cursor' object has no attribute 'poll'". Se protege la llamada.
+RUN set -eux; \
+    f=desktop/libs/notebook/src/notebook/connectors/sql_alchemy.py; \
+    sed -i 's/cursor and cursor\.poll()/cursor and hasattr(cursor, "poll") and cursor.poll()/' "$f"; \
+    grep -q 'hasattr(cursor, "poll")' "$f"
 
 # ---------------------------------------------------------------------
 # Imagen final: solo librerias de ejecucion (sin compiladores, Node ni el repo)
