@@ -102,7 +102,7 @@ make env && make data && make source-up && make source-load && make target-up &&
 ### Hue (UI web del origen)
 
 ```bash
-q      # levanta Hue (y el origen, si no estaba arriba)
+make hue-up   # levanta Hue (y el origen, si no estaba arriba)
 ```
 
 Abre http://localhost:8888. **El primer usuario que inicies sesión se crea como administrador**
