@@ -46,6 +46,13 @@ RUN pip3 install --no-cache-dir "pip==23.0.1" "setuptools==67.6.0" "virtualenv==
 RUN git clone --depth 1 --branch "${HUE_GIT_REF}" https://github.com/cloudera/hue.git /hue
 
 WORKDIR /hue
+# django-axes (ext-py3) declara setup_requires=setuptools_scm sin version: setuptools lo
+# descarga via `pip wheel` y hoy trae setuptools_scm 10.x, incompatible con el setuptools 59
+# del venv de Hue (AttributeError: ignore_egg_info_in_manifest) -> "No module named 'axes'".
+# PIP_CONSTRAINT lo respetan tanto pip como esa descarga de setup_requires.
+RUN printf 'setuptools_scm<7\n' > /tmp/hue-constraints.txt
+ENV PIP_CONSTRAINT=/tmp/hue-constraints.txt \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN set -eux; \
     rm -rf desktop/conf && cp -r desktop/conf.dist desktop/conf; \
     ln -fs /usr/local/bin/pip3.8 /usr/bin/pip3.8; \
@@ -62,7 +69,7 @@ WORKDIR /usr/share/hue
 # [sqlalchemy] para no cambiar la version de SQLAlchemy de Hue).
 RUN set -eux; \
     ./build/env/bin/python -m pip install --no-cache-dir psycopg2-binary trino; \
-    ./build/env/bin/python -c "import psycopg2, trino.sqlalchemy; print('conectores OK')"
+    ./build/env/bin/python -c "import axes, psycopg2, trino.sqlalchemy; print('conectores OK')"
 
 # ---------------------------------------------------------------------
 # Imagen final: solo librerias de ejecucion (sin compiladores, Node ni el repo)
