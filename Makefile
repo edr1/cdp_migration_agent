@@ -15,7 +15,7 @@ HUE_DOCKERFILE ?= Dockerfile
 endif
 export HUE_DOCKERFILE
 
-.PHONY: help env venv data data-local data-docker source-up source-up-impala hue-up hue-down source-load source-down target-up target-init target-down up down clean beeline trino ollama-check nim-up nim-down agent-build agent-probe agent-run agent-run-offline agent-run-local agent-ask agent-test
+.PHONY: help env venv data data-local data-docker data-crwd crwd source-load-crwd source-up source-up-impala hue-up hue-down source-load source-down target-up target-init target-down up down clean beeline trino ollama-check nim-up nim-down agent-build agent-probe agent-run agent-run-offline agent-run-local agent-ask agent-test
 
 help:            ## Lista de comandos
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-18s %s\n", $$1, $$2}'
@@ -28,6 +28,8 @@ venv:            ## Entorno Python para el generador (requiere python3-venv)
 	$(VPY) -m pip install -q -r data_generator/requirements.txt
 
 GEN_ARGS = --out data/source --scale $${SCALE:-1.0} --seed $${SEED:-42}
+# Lote base (1) de CrowdStrike: mismos maestros (empleados/equipos) que el dataset principal
+CRWD_BASE_ARGS = --out data/source/crwd --batch 1 --seed $${SEED:-42} --scale $${SCALE:-1.0} --master-scale $${SCALE:-1.0}
 
 data:            ## Genera el dataset sintetico (SCALE=1.0 SEED=42); usa Docker si no hay python3-venv
 	@if $(MAKE) --no-print-directory venv >/dev/null 2>&1; then \
@@ -40,12 +42,14 @@ data:            ## Genera el dataset sintetico (SCALE=1.0 SEED=42); usa Docker 
 
 data-local: venv ## Genera el dataset con el venv local
 	$(VPY) data_generator/generate.py $(GEN_ARGS)
+	$(VPY) data_generator/generate_crwd.py $(CRWD_BASE_ARGS)
 
 data-docker:     ## Genera el dataset dentro de un contenedor python:3.12-slim
 	docker run --rm -u "$$(id -u):$$(id -g)" -e HOME=/tmp -e PIP_DISABLE_PIP_VERSION_CHECK=1 \
 		-v "$(CURDIR)":/work -w /work python:3.12-slim \
 		sh -c "pip install -q --no-warn-script-location --target /tmp/deps -r data_generator/requirements.txt \
-		       && PYTHONPATH=/tmp/deps python data_generator/generate.py $(GEN_ARGS)"
+		       && PYTHONPATH=/tmp/deps python data_generator/generate.py $(GEN_ARGS) \
+		       && PYTHONPATH=/tmp/deps python data_generator/generate_crwd.py $(CRWD_BASE_ARGS)"
 
 source-up: env   ## Levanta el ORIGEN (Hive Metastore + HiveServer2)
 	$(SRC) up -d --build --wait
@@ -60,8 +64,36 @@ hue-up: env      ## Levanta Hue (UI web del ORIGEN) en http://localhost:8888 (AR
 hue-down:        ## Detiene solo Hue
 	$(SRC) --profile hue stop hue hue-postgres
 
-source-load:     ## Crea tablas en el ORIGEN y carga el dataset
+source-load:     ## Crea tablas en el ORIGEN y carga el dataset (incluye todos los lotes CRWD)
 	bash scripts/source_load.sh
+
+# --------------------- CrowdStrike (CRWD) en db_consulting ---------------------
+# "make data" genera el lote 1 y "make source-load" recarga todos los lotes (idempotente).
+# Cada "make crwd" genera un lote NUEVO y lo AGREGA a las tablas (no sobrescribe).
+# Variables: SCALE (volumen del lote), MASTER_SCALE (= SCALE usado en "make data"), SEED,
+#            START/END (ventana de fechas YYYY-MM-DD), BATCH, RESET=1 (reemplazar en vez de agregar), FORCE=1.
+CRWD_NEXT := $(shell n=$$(ls -d data/source/crwd/batch_* 2>/dev/null | sed 's/.*batch_0*//' | sort -n | tail -1); echo $$(( $${n:-0} + 1 )))
+CRWD_GEN_ARGS = --out data/source/crwd --batch $(or $(BATCH),$(CRWD_NEXT)) --seed $${SEED:-42} \
+	--scale $${SCALE:-1.0} --master-scale $${MASTER_SCALE:-1.0} \
+	$${START:+--start-date $$START} $${END:+--end-date $$END}
+
+data-crwd:       ## Genera un lote CRWD nuevo (SCALE=1.0 START=... END=...) en data/source/crwd/
+	@if $(MAKE) --no-print-directory venv >/dev/null 2>&1; then \
+		$(VPY) data_generator/generate_crwd.py $(CRWD_GEN_ARGS); \
+	else \
+		echo ">>> Sin venv: generando el lote CRWD dentro de Docker"; \
+		docker run --rm -u "$$(id -u):$$(id -g)" -e HOME=/tmp -e PIP_DISABLE_PIP_VERSION_CHECK=1 \
+			-v "$(CURDIR)":/work -w /work python:3.12-slim \
+			sh -c "pip install -q --no-warn-script-location --target /tmp/deps -r data_generator/requirements.txt \
+			       && PYTHONPATH=/tmp/deps python data_generator/generate_crwd.py $(CRWD_GEN_ARGS)"; \
+	fi
+
+source-load-crwd: ## Crea tablas CRWD en db_consulting y agrega el lote BATCH (def. el ultimo)
+	BATCH=$(BATCH) RESET=$(RESET) FORCE=$(FORCE) bash scripts/source_load_crwd.sh
+
+crwd:            ## Genera un lote CRWD nuevo y lo agrega a Hive (make crwd SCALE=5 START=2026-11-01 END=2026-11-30)
+	$(MAKE) --no-print-directory data-crwd BATCH=$(or $(BATCH),$(CRWD_NEXT))
+	$(MAKE) --no-print-directory source-load-crwd BATCH=$(or $(BATCH),$(CRWD_NEXT))
 
 source-down:     ## Detiene el ORIGEN (incluye Impala y Hue)
 	$(SRC) --profile impala --profile hue down

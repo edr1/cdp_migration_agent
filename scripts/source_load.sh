@@ -17,6 +17,15 @@ for f in 01_create_databases.sql 02_db_production_hive.sql 03_db_consulting_impa
   $COMPOSE exec -T hiveserver2 $BEELINE -f "/opt/cdp/sql/source/$f"
 done
 
+# Tablas CrowdStrike (db_consulting.tbl_crowdstrike_*): recarga todos los lotes de data/source/crwd/
+if ls -d data/source/crwd/batch_* >/dev/null 2>&1; then
+  echo ">>> Cargando tablas CrowdStrike (todos los lotes de data/source/crwd)"
+  ALL=1 NO_REFRESH=1 bash scripts/source_load_crwd.sh
+else
+  echo ">>> Sin lotes CrowdStrike en data/source/crwd: solo se crean las tablas (genera datos con: make data-crwd)"
+  $COMPOSE exec -T hiveserver2 $BEELINE -f /opt/cdp/sql/source/04_db_consulting_crowdstrike.sql
+fi
+
 # Si el perfil Impala esta activo, refrescar su catalogo
 if $COMPOSE ps --status running --services 2>/dev/null | grep -q '^impalad$'; then
   echo ">>> Refrescando metadatos en Impala"

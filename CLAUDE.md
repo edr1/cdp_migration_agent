@@ -18,6 +18,9 @@ Léelos solo cuando la tarea lo requiera; este archivo es el resumen.
 - **LLM:** Ollama remoto en la DGX (`/api/chat`, `LLM_BASE_URL`); NIM/vLLM como alternativa (`provider: openai`, `docker/nim/`).
 
 Secuencia: `make env data source-up source-load target-up target-init`. `make help` lista todo.
+Tablas CrowdStrike (`db_consulting.tbl_crowdstrike_*`): `make data` genera el lote 1 y `make source-load` crea las tablas
+y recarga **todos** los lotes de `data/source/crwd/` (idempotente). `make crwd [SCALE=n START=... END=...]` genera un lote
+nuevo (`data_generator/generate_crwd.py`) y lo **agrega** en Hive (`scripts/source_load_crwd.sh`); `RESET=1` reemplaza.
 Agente: `make agent-probe | agent-run-offline | agent-run-local | agent-run | agent-ask Q="..." | agent-test`.
 
 ## Motor agéntico (`migration_agent/`)
