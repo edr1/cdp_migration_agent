@@ -71,6 +71,20 @@ fi
 
 installer=$(realpath -e -- "$2") || fail 'No se encontró el instalador.'
 [[ -f $installer && -s $installer && -r $installer ]] || fail 'El instalador debe ser un archivo legible y no vacío.'
+if command -v file >/dev/null; then
+    installer_format=$(LC_ALL=C file -b -- "$installer")
+    case "$architecture:$installer_format" in
+        aarch64:ELF*x86-64*)
+            fail 'El instalador es x86-64 y este host es ARM64. Consigue el instalador ARM64 para este SO o usa un host x86-64.'
+            ;;
+        x86_64:ELF*aarch64*|x86_64:ELF*AArch64*)
+            fail 'El instalador es ARM64 y este host es x86-64. Descarga el instalador x86-64.'
+            ;;
+        *:HTML*)
+            fail 'El archivo es HTML. Descarga el instalador desde el portal de Cloudera.'
+            ;;
+    esac
+fi
 [[ -t 0 && -t 1 ]] || fail 'El instalador requiere una terminal interactiva (ssh -t si te conectas por SSH).'
 systemctl cat cloudera-scm-server.service >/dev/null 2>&1 &&
     fail 'Cloudera Manager ya está instalado o la instalación quedó incompleta. Revisa su estado y los logs.'
