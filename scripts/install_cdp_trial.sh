@@ -10,6 +10,13 @@ Uso:
 Para instalar, usa el binario oficial de la trial y verifica primero que
 Cloudera ofrece el instalador y los parcels para tu versión, SO y arquitectura.
 Usa --local-repo si ya configuraste un repositorio local de Cloudera Manager.
+
+https://www.cloudera.com/downloads/cdp-private-cloud-trial/cdp-private-cloud-base-trial.html
+
+wget https://archive.cloudera.com/cm7/7.4.4/cloudera-manager-installer.bin
+chmod u+x cloudera-manager-installer.bin
+sudo ./cloudera-manager-installer.bin
+
 EOF
 }
 
