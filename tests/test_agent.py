@@ -216,5 +216,33 @@ class TestPipeline(unittest.TestCase):
             srv.server_close()
 
 
+class TestSynthCoherence(unittest.TestCase):
+    def test_columna_string_con_semantica_fecha_no_rompe_coherencia(self):
+        """Regresion: el LLM puede marcar fch_* tipo STRING como 'date'/'timestamp' (tablas CRWD)."""
+        from datetime import date, datetime
+        from migration_agent.core.ir import Column, Inventory, Table
+        from migration_agent.tools.synth import SynthConfig, SyntheticGenerator
+        t = Table("db_consulting", "tbl_crowdstrike_comportamiento", columns=[
+            Column("fch_comportamiento", "STRING", "VARCHAR", semantic="timestamp"),  # STRING antes del DATE
+            Column("fch_gs_evento", "DATE", "DATE"),
+            Column("semana_gs_evento", "STRING", "VARCHAR"),
+            Column("mes_gs_evento", "STRING", "VARCHAR"),
+            Column("fch_creacion", "STRING", "VARCHAR", semantic="date"),
+            Column("audit_fch_carga", "TIMESTAMP", "TIMESTAMP(6)"),
+        ])
+        inv = Inventory()
+        inv.add_table(t)
+        rows = SyntheticGenerator(inv, SynthConfig(rows_default=50)).generate()[t.fqn]
+        self.assertEqual(len(rows), 50)
+        for r in rows:
+            self.assertTrue(r["fch_comportamiento"] is None or isinstance(r["fch_comportamiento"], str))
+            if r["fch_gs_evento"] is not None and r["semana_gs_evento"] is not None:
+                self.assertIsInstance(r["fch_gs_evento"], date)
+                y, w, _ = r["fch_gs_evento"].isocalendar()
+                self.assertEqual(r["semana_gs_evento"], f"{y}-W{w:02d}")
+            if r["audit_fch_carga"] is not None:
+                self.assertIsInstance(r["audit_fch_carga"], datetime)
+
+
 if __name__ == "__main__":
     unittest.main()

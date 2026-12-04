@@ -300,8 +300,12 @@ class SyntheticGenerator:
     # ---------------- coherencia y corrupcion -----------------
     def _apply_coherence(self, t: Table, rows: list[dict]) -> None:
         """Reglas de coherencia por fila: fechas de carga >= fechas de evento; date = fecha del timestamp."""
-        dcols = [c.name for c in t.columns if c.semantic == "date"]
-        tcols = [c.name for c in t.columns if c.semantic == "timestamp"]
+        # Solo columnas temporales FISICAS: una columna VARCHAR con semantica date/timestamp (p. ej.
+        # asignada por el LLM a fch_* tipo STRING) se genera como texto y no sirve de referencia.
+        def ttype(c: Column) -> str:
+            return (c.target_type or c.source_type or "").upper()
+        dcols = [c.name for c in t.columns if c.semantic == "date" and ttype(c).startswith("DATE")]
+        tcols = [c.name for c in t.columns if c.semantic == "timestamp" and ttype(c).startswith("TIMESTAMP")]
         audit = [c for c in tcols if "audit" in c or "carga" in c]
         event = [c for c in tcols if c not in audit]
         weeks = [c.name for c in t.columns if c.semantic == "iso_week"]
@@ -309,7 +313,7 @@ class SyntheticGenerator:
         names = [c.name for c in t.columns if c.semantic == "person_name"]
         emails = [c.name for c in t.columns if c.semantic == "email"]
         for row in rows:
-            ref = next((row[x] for x in (event + dcols) if row.get(x) is not None), None)
+            ref = next((row[x] for x in (event + dcols) if isinstance(row.get(x), date)), None)
             if ref is not None:
                 for w in weeks:
                     if row.get(w) is not None:
